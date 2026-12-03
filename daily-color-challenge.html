@@ -243,8 +243,8 @@ function shareText(){return`Daily Color Challenge ${G.day}\n${fmt(total())} / 10
 const siteLink=()=>window.top===window&&location.protocol==='https:'?String.fromCharCode(10)+location.origin+location.pathname:'';
 
 /* ---------- Leaderboard (Supabase). Paste the project URL and publishable key here. ---------- */
-const LB_URL='';
-const LB_KEY='';
+const LB_URL='https://ovfalzhelkzsvfmlhuuq.supabase.co';
+const LB_KEY='sb_publishable_ngLnHlCSPGGYw8pU0px7xA_qQip5PFN';
 const lbOn=()=>!!(LB_URL&&LB_KEY);
 const player={get(){try{return JSON.parse(localStorage.getItem('dcc-player'))||{}}catch(e){return{}}},set(v){try{localStorage.setItem('dcc-player',JSON.stringify(v))}catch(e){}}};
 function deviceId(){const p=player.get();if(!p.device){p.device=crypto.randomUUID?crypto.randomUUID():'10000000-1000-4000-8000-100000000000'.replace(/[018]/g,c=>(c^crypto.getRandomValues(new Uint8Array(1))[0]&15>>c/4).toString(16));player.set(p)}return p.device}
