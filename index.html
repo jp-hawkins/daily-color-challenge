@@ -102,6 +102,36 @@ button:focus-visible,.wheel:focus-visible,textarea:focus-visible{outline:3px sol
 .share{background:var(--card);border-radius:20px;padding:16px;display:grid;gap:12px}
 .share textarea{font:inherit;font-weight:600;font-size:17px;line-height:1.45;color:var(--ink);background:none;border:0;resize:none;width:100%;height:76px;padding:0;text-align:center;overflow:hidden}
 .foot{text-align:center;font-size:15px}
+.spoil{font-size:14px;text-align:center}
+.pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}
+
+/* leaderboard */
+.lb{display:grid;gap:12px}
+.lb h3,.lbtitle{font-size:26px}
+.lbform{display:grid;gap:8px}
+.lbform label{font-weight:600}
+.lbrow{display:flex;gap:8px}
+.lbrow input{flex:1;min-width:0;font:inherit;font-size:18px;color:var(--ink);background:var(--card);border:2px solid var(--line);border-radius:14px;padding:0 14px;min-height:52px}
+.lbrow input:focus-visible{outline:3px solid var(--ink);outline-offset:1px}
+.lbrow .btn{width:auto;min-height:52px;font-size:17px;background:var(--ink);color:var(--ground)}
+.lbmsg{font-size:14px;min-height:1em}
+.lbmsg:empty{display:none}
+.board{list-style:none;margin:0;padding:0;display:grid}
+.board li{display:grid;grid-template-columns:28px minmax(0,1fr) auto auto;gap:10px;align-items:center;padding:10px 8px;border-bottom:1.5px solid var(--line)}
+.board li:last-child{border:0}
+.board li.me{background:var(--card);border-radius:12px;border-color:transparent}
+.board .rank{color:var(--soft);font-weight:700}
+.board .who{font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.board .sq{font-size:12px;letter-spacing:-1px}
+.board .pts{font-weight:700;min-width:58px;text-align:right}
+.you{font-size:15px}
+
+/* picture sheet */
+.sheet{position:fixed;inset:0;z-index:20;background:var(--ground);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;text-align:center;overflow:auto;
+  padding-top:calc(16px + env(safe-area-inset-top,0px));padding-bottom:calc(16px + env(safe-area-inset-bottom,0px));padding-left:max(18px,env(safe-area-inset-left,0px));padding-right:max(18px,env(safe-area-inset-right,0px))}
+.sheet img{max-height:62vh;width:auto;max-width:100%;border-radius:16px;box-shadow:0 8px 28px rgba(0,0,0,.18)}
+.sheet .btn{max-width:420px;display:grid;place-items:center;text-decoration:none}
+.sheet p{font-size:14px;max-width:34ch}
 @media (prefers-reduced-motion:reduce){*,*::before{animation:none!important;transition:none!important}.confetti{display:none}}
 </style>
 </head>
@@ -175,10 +205,10 @@ function drawWheel(cv,W){
 function home(){
   const s=store.get(),day=dayNumber(),mine=s&&s.day===day?s:null,done=mine&&mine.rounds.length===5;
   show(`<div class="hero"><canvas id="heroWheel" aria-hidden="true"></canvas><h1>Daily Color Challenge</h1><p class="soft">Five things a day. Find the color of each one.<br>Puzzle ${day}</p></div>
-  <div class="stack"><button class="btn" id="play">${done?'See today’s result':mine&&mine.rounds.length?`Continue round ${mine.rounds.length+1}`:'Play today’s five'}</button><button class="btn quiet" id="practice">Practice</button></div>`);
+  <div class="stack"><button class="btn" id="play">${done?'See today’s result':mine&&mine.rounds.length?`Continue round ${mine.rounds.length+1}`:'Play today’s five'}</button><div class="pair"><button class="btn quiet" id="practice">Practice</button>${lbOn()?'<button class="btn quiet" id="board">Leaderboard</button>':''}</div></div>`);
   const cv=document.getElementById('heroWheel');drawWheel(cv,330);cv.style.width='';cv.style.height='';
   on('play',()=>{G=mine?{...mine,mode:'daily'}:{mode:'daily',day,set:dailySet(day),rounds:[]};G.rounds.length===5?results():play()});
-  on('practice',practice);
+  on('practice',practice);on('board',leaderboard);
 }
 function practice(){G={mode:'practice',set:ITEMS.map(l=>Math.floor(Math.random()*l.length)),rounds:[]};play()}
 
@@ -222,15 +252,112 @@ function reveal(i){
 function shareText(){return`Daily Color Challenge ${G.day}\n${fmt(total())} / 10,000\n${G.rounds.map(r=>square(r.base)).join('')}`}
 // Hosted on its own page, copied results carry the link. Inside a frame they don't.
 const siteLink=()=>window.top===window&&location.protocol==='https:'?String.fromCharCode(10)+location.origin+location.pathname:'';
+
+/* ---------- Leaderboard (Supabase). Paste the project URL and publishable key here. ---------- */
+const LB_URL='';
+const LB_KEY='';
+const lbOn=()=>!!(LB_URL&&LB_KEY);
+const player={get(){try{return JSON.parse(localStorage.getItem('dcc-player'))||{}}catch(e){return{}}},set(v){try{localStorage.setItem('dcc-player',JSON.stringify(v))}catch(e){}}};
+function deviceId(){const p=player.get();if(!p.device){p.device=crypto.randomUUID?crypto.randomUUID():'10000000-1000-4000-8000-100000000000'.replace(/[018]/g,c=>(c^crypto.getRandomValues(new Uint8Array(1))[0]&15>>c/4).toString(16));player.set(p)}return p.device}
+function lbHeaders(extra){const h={apikey:LB_KEY,...extra};if(LB_KEY.startsWith('eyJ'))h.Authorization='Bearer '+LB_KEY;return h}
+async function lbTop(day){const r=await fetch(`${LB_URL}/rest/v1/scores?select=name,score,squares&day=eq.${day}&order=score.desc,created_at.asc&limit=10`,{headers:lbHeaders()});if(!r.ok)throw new Error(r.status);return r.json()}
+async function lbRank(day,score){const r=await fetch(`${LB_URL}/rest/v1/scores?select=id&day=eq.${day}&score=gt.${score}`,{method:'HEAD',headers:lbHeaders({Prefer:'count=exact'})});const n=parseInt((r.headers.get('content-range')||'').split('/')[1],10);return isNaN(n)?null:n+1}
+async function lbPost(row){const r=await fetch(`${LB_URL}/rest/v1/scores`,{method:'POST',headers:lbHeaders({'Content-Type':'application/json',Prefer:'return=minimal'}),body:JSON.stringify(row)});if(r.status===409)return'dup';if(!r.ok)throw new Error(r.status);return'ok'}
+const el=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e};
+// Fills a container with today's top 10. Names come from other players, so they only ever go in via textContent.
+async function drawBoard(box,day,mine){
+  box.replaceChildren(el('p','soft','Loading today’s scores…'));
+  try{
+    const rows=await lbTop(day);box.replaceChildren();
+    if(!rows.length){box.append(el('p','soft','No scores yet today. Be the first.'));return}
+    const ol=el('ol','board');let seen=false;
+    rows.forEach((r,k)=>{const li=el('li');if(mine&&!seen&&r.name===mine.name&&r.score===mine.score){li.className='me';seen=true}
+      li.append(el('span','rank num',String(k+1)),el('span','who',r.name),el('span','sq',r.squares),el('span','pts num',fmt(r.score)));ol.append(li)});
+    box.append(ol);
+    if(mine&&!seen){const n=await lbRank(day,mine.score);if(n)box.append(el('p','soft you',`You’re #${n} today with ${fmt(mine.score)}.`))}
+  }catch(e){box.replaceChildren(el('p','soft','Couldn’t reach the leaderboard. Check your connection and try again.'))}
+}
+function leaderboard(){
+  const day=dayNumber();
+  show(`<div class="bar"><button class="quit" id="quit" aria-label="Back to start">←</button><span class="soft">Puzzle ${day}</span></div>
+  <h2 class="lbtitle">Today’s top 10</h2><div id="lbBox"></div><button class="btn quiet push" id="refresh">Refresh</button>`);
+  const p=player.get(),box=document.getElementById('lbBox'),me=p.posted&&p.posted.day===day?p.posted:null;
+  drawBoard(box,day,me);on('quit',home);on('refresh',()=>drawBoard(box,day,me));
+}
+function boardSection(){
+  if(!lbOn()||G.mode!=='daily')return'';
+  return`<section class="lb" aria-labelledby="lbH"><h3 id="lbH" class="display">Today’s top 10</h3>
+  <form id="lbForm" class="lbform"><label for="lbName">Your name on the board</label><div class="lbrow"><input id="lbName" maxlength="20" autocomplete="nickname" required placeholder="e.g. Sam"><button class="btn" id="lbPost">Post</button></div><p class="soft lbmsg" id="lbMsg" role="status"></p></form>
+  <div id="lbBox"></div></section>`;
+}
+function wireBoard(){
+  const box=document.getElementById('lbBox');if(!box)return;
+  const p=player.get(),form=document.getElementById('lbForm'),inp=document.getElementById('lbName'),msg=document.getElementById('lbMsg'),btn=document.getElementById('lbPost'),t=total();
+  const posted=()=>p.posted&&p.posted.day===G.day;
+  if(posted())form.hidden=true;else inp.value=p.name||'';
+  drawBoard(box,G.day,posted()?p.posted:null);
+  form.onsubmit=async e=>{e.preventDefault();const name=inp.value.replace(/\s+/g,' ').trim();if(!name){msg.textContent='Add a name first.';return}
+    btn.disabled=true;msg.textContent='Posting…';
+    try{const res=await lbPost({day:G.day,name,score:t,squares:G.rounds.map(r=>square(r.base)).join(''),device:deviceId()});
+      const q=player.get();q.name=name;q.posted={day:G.day,name,score:t};player.set(q);Object.assign(p,q);
+      form.hidden=true;msg.textContent=res==='dup'?'This device already posted a score today.':'';if(res==='dup')form.hidden=false,btn.disabled=true;drawBoard(box,G.day,res==='dup'?null:q.posted)}
+    catch(err){msg.textContent='Couldn’t post your score. Check your connection and try again.';btn.disabled=false}};
+}
+
+/* ---------- Results picture: each guess beside the real color, ready to share. ---------- */
+function hexPath(x,cx,cy,w,h){x.beginPath();x.moveTo(cx-w/2,cy);x.lineTo(cx-w/4,cy-h/2);x.lineTo(cx+w/4,cy-h/2);x.lineTo(cx+w/2,cy);x.lineTo(cx+w/4,cy+h/2);x.lineTo(cx-w/4,cy+h/2);x.closePath()}
+function fitFont(x,text,max,size,face){let s=size;do{x.font=`${s}px ${face}`;s-=2}while(x.measureText(text).width>max&&s>20);return text}
+async function cardBlob(){
+  try{await document.fonts.ready}catch(e){}
+  const W=1080,H=1350,c=document.createElement('canvas');c.width=W;c.height=H;const x=c.getContext('2d');
+  const INK='#1b1d26',SOFT='#626675',DISP='"Bagel Fat One","Arial Rounded MT Bold",sans-serif',BODY='Gabarito,system-ui,sans-serif',t=total(),g=GRADES.find(v=>t>=v[0]);
+  x.fillStyle='#eff0f3';x.fillRect(0,0,W,H);
+  x.textBaseline='alphabetic';x.fillStyle=SOFT;x.font=`600 34px ${BODY}`;x.textAlign='left';
+  x.fillText(G.mode==='daily'?`Daily Color Challenge · Puzzle ${G.day}`:'Daily Color Challenge · Practice',80,110);
+  x.fillStyle=INK;x.font=`150px ${DISP}`;x.fillText(fmt(t),80,270);
+  const sw=x.measureText(fmt(t)).width;x.fillStyle=SOFT;x.font=`600 38px ${BODY}`;x.fillText('/ 10,000',80+sw+22,268);
+  x.fillStyle=INK;x.font=`44px ${DISP}`;x.fillText(`${g[1]} · ${g[2]}`,80,338);
+  G.rounds.forEach((r,i)=>{
+    const top=400+i*172,cy=top+78,cx=170,hw=176,hh=152,gap=r.base>=985?0:Math.round(2+Math.min(1,r.d/.5)*14);
+    x.save();x.shadowColor='rgba(0,0,0,.16)';x.shadowBlur=18;x.shadowOffsetY=6;
+    [[r.g,-1],[r.a,1]].forEach(([col,side])=>{x.save();x.translate(side*gap,0);hexPath(x,cx,cy,hw,hh);x.clip();x.fillStyle=toHex(col);x.fillRect(side<0?cx-hw/2:cx,cy-hh/2,hw/2+.5,hh);x.restore()});
+    x.restore();
+    const name=item(i)[0];x.fillStyle=INK;x.textAlign='left';fitFont(x,name,500,50,DISP);x.fillText(name,300,cy-6);
+    x.fillStyle=SOFT;x.font=`500 30px ${BODY}`;x.fillText(`You ${toHex(r.g)}  ·  Real ${toHex(r.a)}`,300,cy+40);
+    x.textAlign='right';x.fillStyle=INK;x.font=`48px ${DISP}`;x.fillText(fmt(r.pts),W-80,cy+14);
+    x.fillStyle=SOFT;x.font=`500 26px ${BODY}`;x.fillText(TIERS[i],W-80,cy+52);
+  });
+  x.textAlign='left';x.fillStyle=SOFT;x.font=`500 30px ${BODY}`;
+  const link=siteLink().trim().replace(/^https:\/\//,'');x.fillText(link||'Left half: your guess. Right half: the real color.',80,H-56);
+  return new Promise(res=>c.toBlob(res,'image/png'));
+}
+async function sharePicture(){
+  const b=document.getElementById('pic');b.disabled=true;const old=b.textContent;b.textContent='Making picture…';
+  try{
+    const blob=await cardBlob(),file=new File([blob],`color-challenge-${G.mode==='daily'?G.day:'practice'}.png`,{type:'image/png'});
+    if(navigator.canShare&&navigator.canShare({files:[file]})){try{await navigator.share({files:[file],text:shareText()+siteLink()});return}catch(e){if(e&&e.name==='AbortError')return}}
+    showSheet(blob,file.name);
+  }catch(e){b.textContent='Couldn’t make the picture';setTimeout(()=>{if(b.isConnected)b.textContent=old},2200);return}
+  finally{if(b.isConnected){b.disabled=false;if(b.textContent==='Making picture…')b.textContent=old}}
+}
+function showSheet(blob,name){
+  const url=URL.createObjectURL(blob),s=el('div','sheet');s.setAttribute('role','dialog');s.setAttribute('aria-modal','true');s.setAttribute('aria-label','Results picture');
+  const img=el('img');img.src=url;img.alt='Your results: each guess beside the real color';
+  const a=el('a','btn','Save picture');a.href=url;a.download=name;
+  const close=el('button','btn quiet','Close');close.onclick=()=>{s.remove();URL.revokeObjectURL(url)};
+  s.append(img,el('p','soft','On a phone you can also press and hold the picture to save or share it.'),a,close);document.body.append(s);close.focus();
+}
+
 function results(){
   const t=total(),g=GRADES.find(x=>t>=x[0]),daily=G.mode==='daily';
   show(`<div class="bar"><button class="quit" id="quit" aria-label="Back to start">←</button><span class="soft">${daily?`Puzzle ${G.day}`:'Practice round'}</span></div>
   <div class="scorehead"><div class="big num">${fmt(t)}</div><p class="soft">out of 10,000</p><p class="grade display">${g[1]} · ${g[2]}</p></div>
-  ${daily?`<div class="share"><textarea id="shareText" readonly aria-label="Share text">${shareText()}</textarea><button class="btn" id="copy">Copy result</button></div>`:''}
+  <div class="share">${daily?`<textarea id="shareText" readonly aria-label="Share text">${shareText()}</textarea><button class="btn" id="copy">Copy result</button>`:''}<button class="btn ${daily?'quiet':''}" id="pic">Share picture</button>${daily?'<p class="soft spoil">The picture shows today’s answers. Send it to people who’ve already played.</p>':''}</div>
+  ${boardSection()}
   <ol class="rows">${G.rounds.map((r,i)=>`<li><span class="mini" role="img" aria-label="Guess ${toHex(r.g)}, actual ${toHex(r.a)}"><i style="background:${toHex(r.g)}"></i><i style="background:${toHex(r.a)}"></i></span><span><b>${item(i)[0]}</b><small class="num">${TIERS[i]}, ${r.base} × ${mult(i).toFixed(1)}</small></span><span class="pts num">${fmt(r.pts)}</span></li>`).join('')}</ol>
   <div class="stack push"><button class="btn quiet" id="again">${daily?'Practice':'Practice again'}</button>${daily?'':'<button class="btn quiet" id="today">Back to today’s puzzle</button>'}</div>
   ${daily?'<p class="foot soft num" id="cd"></p>':''}`);
-  on('quit',home);on('again',practice);on('today',home);
+  on('quit',home);on('again',practice);on('today',home);on('pic',sharePicture);wireBoard();
   on('copy',async()=>{const b=document.getElementById('copy'),ta=document.getElementById('shareText');try{await navigator.clipboard.writeText(ta.value+siteLink());b.textContent='Copied'}catch(e){ta.focus();ta.select();b.textContent='Selected, now copy it'}setTimeout(()=>{if(b.isConnected)b.textContent='Copy result'},2200)});
   if(daily){const cd=()=>{const n=new Date(),m=new Date(n.getFullYear(),n.getMonth(),n.getDate()+1)-n,h=Math.floor(m/36e5),mi=Math.floor(m%36e5/6e4),s=Math.floor(m%6e4/1e3),e=document.getElementById('cd');if(e)e.textContent=`Next puzzle in ${h}h ${String(mi).padStart(2,'0')}m ${String(s).padStart(2,'0')}s`};cd();tick=setInterval(cd,1000)}
 }
