@@ -117,12 +117,6 @@ button:focus-visible,.wheel:focus-visible,textarea:focus-visible{outline:3px sol
 .board .pts{font-weight:700;min-width:58px;text-align:right}
 .you{font-size:15px}
 
-/* picture sheet */
-.sheet{position:fixed;inset:0;z-index:20;background:var(--ground);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;text-align:center;overflow:auto;
-  padding-top:calc(16px + env(safe-area-inset-top,0px));padding-bottom:calc(16px + env(safe-area-inset-bottom,0px));padding-left:max(18px,env(safe-area-inset-left,0px));padding-right:max(18px,env(safe-area-inset-right,0px))}
-.sheet img{max-height:62vh;width:auto;max-width:100%;border-radius:16px;box-shadow:0 8px 28px rgba(0,0,0,.18)}
-.sheet .btn{max-width:420px;display:grid;place-items:center;text-decoration:none}
-.sheet p{font-size:14px;max-width:34ch}
 @media (prefers-reduced-motion:reduce){*,*::before{animation:none!important;transition:none!important}.confetti{display:none}}
 </style>
 <main id="app"></main>
@@ -293,60 +287,44 @@ function wireBoard(){
     catch(err){msg.textContent='Couldn’t post your score. Check your connection and try again.';btn.disabled=false}};
 }
 
-/* ---------- Results picture: each guess beside the real color, ready to share. ---------- */
-function hexPath(x,cx,cy,w,h){x.beginPath();x.moveTo(cx-w/2,cy);x.lineTo(cx-w/4,cy-h/2);x.lineTo(cx+w/4,cy-h/2);x.lineTo(cx+w/2,cy);x.lineTo(cx+w/4,cy+h/2);x.lineTo(cx-w/4,cy+h/2);x.closePath()}
-function fitFont(x,text,max,size,face){let s=size;do{x.font=`${s}px ${face}`;s-=2}while(x.measureText(text).width>max&&s>20);return text}
-async function cardBlob(){
-  try{await document.fonts.ready}catch(e){}
-  const W=1080,H=1350,c=document.createElement('canvas');c.width=W;c.height=H;const x=c.getContext('2d');
-  const INK='#1b1d26',SOFT='#626675',DISP='"Bagel Fat One","Arial Rounded MT Bold",sans-serif',BODY='Gabarito,system-ui,sans-serif',t=total(),g=GRADES.find(v=>t>=v[0]);
-  x.fillStyle='#eff0f3';x.fillRect(0,0,W,H);
-  x.textBaseline='alphabetic';x.fillStyle=SOFT;x.font=`600 34px ${BODY}`;x.textAlign='left';
-  x.fillText(G.mode==='daily'?`Daily Color Challenge · Puzzle ${G.day}`:'Daily Color Challenge · Practice',80,110);
-  x.fillStyle=INK;x.font=`150px ${DISP}`;x.fillText(fmt(t),80,270);
-  const sw=x.measureText(fmt(t)).width;x.fillStyle=SOFT;x.font=`600 38px ${BODY}`;x.fillText('/ 10,000',80+sw+22,268);
-  x.fillStyle=INK;x.font=`44px ${DISP}`;x.fillText(`${g[1]} · ${g[2]}`,80,338);
-  G.rounds.forEach((r,i)=>{
-    const top=400+i*172,cy=top+78,cx=170,hw=176,hh=152,gap=r.base>=985?0:Math.round(2+Math.min(1,r.d/.5)*14);
-    x.save();x.shadowColor='rgba(0,0,0,.16)';x.shadowBlur=18;x.shadowOffsetY=6;
-    [[r.g,-1],[r.a,1]].forEach(([col,side])=>{x.save();x.translate(side*gap,0);hexPath(x,cx,cy,hw,hh);x.clip();x.fillStyle=toHex(col);x.fillRect(side<0?cx-hw/2:cx,cy-hh/2,hw/2+.5,hh);x.restore()});
-    x.restore();
-    const name=item(i)[0];x.fillStyle=INK;x.textAlign='left';fitFont(x,name,500,50,DISP);x.fillText(name,300,cy-6);
-    x.fillStyle=SOFT;x.font=`500 30px ${BODY}`;x.fillText(`You ${toHex(r.g)}  ·  Real ${toHex(r.a)}`,300,cy+40);
-    x.textAlign='right';x.fillStyle=INK;x.font=`48px ${DISP}`;x.fillText(fmt(r.pts),W-80,cy+14);
-    x.fillStyle=SOFT;x.font=`500 26px ${BODY}`;x.fillText(TIERS[i],W-80,cy+52);
-  });
-  x.textAlign='left';x.fillStyle=SOFT;x.font=`500 30px ${BODY}`;
-  const link=siteLink().trim().replace(/^https:\/\//,'');x.fillText(link||'Left half: your guess. Right half: the real color.',80,H-56);
-  return new Promise(res=>c.toBlob(res,'image/png'));
+/* ---------- Full list share: each guess beside the answer, as emoji squares. ---------- */
+// Emoji squares come in nine colors. Match by hue first, then use lightness for brown, black and white.
+function emojiOf(c){const[L,a,b]=lab(c),C=Math.hypot(a,b),h=(Math.atan2(b,a)*180/Math.PI+360)%360;
+  if(C<.04)return L>.62?'⬜':'⬛';
+  if(L<.24)return'⬛';
+  if(h>=275&&h<345||(h>=345||h<32)&&L>.74&&C<.16)return'🟪';
+  if(h>=345||h<35)return L<.42&&h>=25?'🟫':'🟥';
+  if(h<100)return L<.6?'🟫':h<76?'🟧':'🟨';
+  if(h<115)return L<.6?'🟫':'🟨';
+  if(h<180)return'🟩';
+  return'🟦'}
+function listText(){
+  const head=G.mode==='daily'?`Daily Color Challenge ${G.day}`:'Daily Color Challenge (practice)';
+  const rows=G.rounds.map((r,i)=>`${emojiOf(r.g)}${emojiOf(r.a)} ${item(i)[0].replace(/^(A|An|The) /,'').replace(/^./,m=>m.toUpperCase())} · ${fmt(r.pts)}`);
+  return`${head}
+${fmt(total())} / 10,000
+
+${rows.join(String.fromCharCode(10))}
+
+My guess, then the answer`+siteLink();
 }
-async function sharePicture(){
-  const b=document.getElementById('pic');b.disabled=true;const old=b.textContent;b.textContent='Making picture…';
-  try{
-    const blob=await cardBlob(),file=new File([blob],`color-challenge-${G.mode==='daily'?G.day:'practice'}.png`,{type:'image/png'});
-    if(navigator.canShare&&navigator.canShare({files:[file]})){try{await navigator.share({files:[file],text:shareText()+siteLink()});return}catch(e){if(e&&e.name==='AbortError')return}}
-    showSheet(blob,file.name);
-  }catch(e){b.textContent='Couldn’t make the picture';setTimeout(()=>{if(b.isConnected)b.textContent=old},2200);return}
-  finally{if(b.isConnected){b.disabled=false;if(b.textContent==='Making picture…')b.textContent=old}}
-}
-function showSheet(blob,name){
-  const url=URL.createObjectURL(blob),s=el('div','sheet');s.setAttribute('role','dialog');s.setAttribute('aria-modal','true');s.setAttribute('aria-label','Results picture');
-  const img=el('img');img.src=url;img.alt='Your results: each guess beside the real color';
-  const a=el('a','btn','Save picture');a.href=url;a.download=name;
-  const close=el('button','btn quiet','Close');close.onclick=()=>{s.remove();URL.revokeObjectURL(url)};
-  s.append(img,el('p','soft','On a phone you can also press and hold the picture to save or share it.'),a,close);document.body.append(s);close.focus();
+async function shareList(){
+  const b=document.getElementById('list'),text=listText(),done=t=>{b.textContent=t;setTimeout(()=>{if(b.isConnected)b.textContent='Share full list'},2200)};
+  if(navigator.share&&matchMedia('(pointer:coarse)').matches){try{await navigator.share({text});return}catch(e){if(e&&e.name==='AbortError')return}}
+  try{await navigator.clipboard.writeText(text);done('List copied')}
+  catch(e){const ta=document.getElementById('shareText');if(ta){ta.value=text;ta.style.height='200px';ta.focus();ta.select()}done('Selected, now copy it')}
 }
 
 function results(){
   const t=total(),g=GRADES.find(x=>t>=x[0]),daily=G.mode==='daily';
   show(`<div class="bar"><button class="quit" id="quit" aria-label="Back to start">←</button><span class="soft">${daily?`Puzzle ${G.day}`:'Practice round'}</span></div>
   <div class="scorehead"><div class="big num">${fmt(t)}</div><p class="soft">out of 10,000</p><p class="grade display">${g[1]} · ${g[2]}</p></div>
-  <div class="share">${daily?`<textarea id="shareText" readonly aria-label="Share text">${shareText()}</textarea><button class="btn" id="copy">Copy result</button>`:''}<button class="btn ${daily?'quiet':''}" id="pic">Share picture</button>${daily?'<p class="soft spoil">The picture shows today’s answers. Send it to people who’ve already played.</p>':''}</div>
+  <div class="share">${daily?`<textarea id="shareText" readonly aria-label="Share text">${shareText()}</textarea><button class="btn" id="copy">Copy result</button>`:''}<button class="btn ${daily?'quiet':''}" id="list">Share full list</button>${daily?'<p class="soft spoil">The full list names today’s answers. Send it to people who’ve already played.</p>':''}</div>
   ${boardSection()}
   <ol class="rows">${G.rounds.map((r,i)=>`<li><span class="mini" role="img" aria-label="Guess ${toHex(r.g)}, actual ${toHex(r.a)}"><i style="background:${toHex(r.g)}"></i><i style="background:${toHex(r.a)}"></i></span><span><b>${item(i)[0]}</b><small class="num">${TIERS[i]}, ${r.base} × ${mult(i).toFixed(1)}</small></span><span class="pts num">${fmt(r.pts)}</span></li>`).join('')}</ol>
   <div class="stack push"><button class="btn quiet" id="again">${daily?'Practice':'Practice again'}</button>${daily?'':'<button class="btn quiet" id="today">Back to today’s puzzle</button>'}</div>
   ${daily?'<p class="foot soft num" id="cd"></p>':''}`);
-  on('quit',home);on('again',practice);on('today',home);on('pic',sharePicture);wireBoard();
+  on('quit',home);on('again',practice);on('today',home);on('list',shareList);wireBoard();
   on('copy',async()=>{const b=document.getElementById('copy'),ta=document.getElementById('shareText');try{await navigator.clipboard.writeText(ta.value+siteLink());b.textContent='Copied'}catch(e){ta.focus();ta.select();b.textContent='Selected, now copy it'}setTimeout(()=>{if(b.isConnected)b.textContent='Copy result'},2200)});
   if(daily){const cd=()=>{const n=new Date(),m=new Date(n.getFullYear(),n.getMonth(),n.getDate()+1)-n,h=Math.floor(m/36e5),mi=Math.floor(m%36e5/6e4),s=Math.floor(m%6e4/1e3),e=document.getElementById('cd');if(e)e.textContent=`Next puzzle in ${h}h ${String(mi).padStart(2,'0')}m ${String(s).padStart(2,'0')}s`};cd();tick=setInterval(cd,1000)}
 }
