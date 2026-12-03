@@ -94,6 +94,10 @@ button:focus-visible,.wheel:focus-visible,textarea:focus-visible{outline:3px sol
 .share textarea{font:inherit;font-weight:600;font-size:17px;line-height:1.45;color:var(--ink);background:none;border:0;resize:none;width:100%;height:76px;padding:0;text-align:center;overflow:hidden}
 .foot{text-align:center;font-size:15px}
 .spoil{font-size:14px;text-align:center}
+.key{text-align:center;font-size:14px}
+.gatetitle{font-size:clamp(32px,9.5vw,42px)}
+.rows.shared li{grid-template-columns:60px minmax(0,1fr) auto}
+.rows.shared .mini{width:60px;height:52px}
 .pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}
 
 /* leaderboard */
@@ -190,7 +194,7 @@ function home(){
   show(`<div class="hero"><canvas id="heroWheel" aria-hidden="true"></canvas><h1>Daily Color Challenge</h1><p class="soft">Five things a day. Find the color of each one.<br>Puzzle ${day}</p></div>
   <div class="stack"><button class="btn" id="play">${done?'See today’s result':mine&&mine.rounds.length?`Continue round ${mine.rounds.length+1}`:'Play today’s five'}</button><div class="pair"><button class="btn quiet" id="practice">Practice</button>${lbOn()?'<button class="btn quiet" id="board">Leaderboard</button>':''}</div></div>`);
   const cv=document.getElementById('heroWheel');drawWheel(cv,330);cv.style.width='';cv.style.height='';
-  on('play',()=>{G=mine?{...mine,mode:'daily'}:{mode:'daily',day,set:dailySet(day),rounds:[]};G.rounds.length===5?results():play()});
+  on('play',playToday);
   on('practice',practice);on('board',leaderboard);
 }
 function practice(){G={mode:'practice',set:ITEMS.map(l=>Math.floor(Math.random()*l.length)),rounds:[]};play()}
@@ -232,7 +236,7 @@ function reveal(i){
   on('quit',home);on('next',()=>i<4?play():results());document.getElementById('next').focus({preventScroll:true});
 }
 
-function shareText(){return`Daily Color Challenge ${G.day}\n${fmt(total())} / 10,000\n${G.rounds.map(r=>square(r.base)).join('')}`}
+function shareText(){return`${G.mode==='daily'?`Daily Color Challenge ${G.day}`:'Daily Color Challenge (practice)'}\n${fmt(total())} / 10,000\n${G.rounds.map(r=>square(r.base)).join('')}`}
 // Hosted on its own page, copied results carry the link. Inside a frame they don't.
 const siteLink=()=>window.top===window&&location.protocol==='https:'?String.fromCharCode(10)+location.origin+location.pathname:'';
 
@@ -287,48 +291,55 @@ function wireBoard(){
     catch(err){msg.textContent='Couldn’t post your score. Check your connection and try again.';btn.disabled=false}};
 }
 
-/* ---------- Full list share: each guess beside the answer, as emoji squares. ---------- */
-// Emoji squares come in nine colors. Match by hue first, then use lightness for brown, black and white.
-function emojiOf(c){const[L,a,b]=lab(c),C=Math.hypot(a,b),h=(Math.atan2(b,a)*180/Math.PI+360)%360;
-  if(C<.04)return L>.62?'⬜':'⬛';
-  if(L<.24)return'⬛';
-  if(h>=275&&h<345||(h>=345||h<32)&&L>.74&&C<.16)return'🟪';
-  if(h>=345||h<35)return L<.42&&h>=25?'🟫':'🟥';
-  if(h<100)return L<.6?'🟫':h<76?'🟧':'🟨';
-  if(h<115)return L<.6?'🟫':'🟨';
-  if(h<180)return'🟩';
-  return'🟦'}
-function listText(){
-  const head=G.mode==='daily'?`Daily Color Challenge ${G.day}`:'Daily Color Challenge (practice)';
-  const rows=G.rounds.map((r,i)=>`${emojiOf(r.g)}${emojiOf(r.a)} ${item(i)[0].replace(/^(A|An|The) /,'').replace(/^./,m=>m.toUpperCase())} · ${fmt(r.pts)}`);
-  return`${head}
-${fmt(total())} / 10,000
-
-${rows.join(String.fromCharCode(10))}
-
-My guess, then the answer`+siteLink();
+/* ---------- Results link: ?r=<puzzle or p>-<item picks>-<five guess colors>&n=<name> ---------- */
+// Everything needed to redraw a result travels in the link, so old links keep working without a database.
+const esc=t=>String(t).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+function resultCode(){return`${G.mode==='daily'?G.day:'p'}-${G.set.map(n=>n.toString(36)).join('')}-${G.rounds.map(r=>toHex(r.g).slice(1)).join('')}`}
+function resultLink(){const base=siteLink().trim();if(!base)return'';const q=new URLSearchParams({r:resultCode()}),n=player.get().name;if(n)q.set('n',n);return`${base}?${q}`}
+function shareMessage(){const link=resultLink();return shareText()+(link?`${String.fromCharCode(10)}See my colors: ${link}`:'')}
+function parseShared(){
+  let q;try{q=new URLSearchParams(location.search)}catch(e){return null}
+  const m=/^(\d{1,5}|p)-([0-9a-z]{5})-([0-9a-fA-F]{30})$/.exec(q.get('r')||'');if(!m)return null;
+  const set=[...m[2]].map(ch=>parseInt(ch,36));if(set.some((n,i)=>!(n<ITEMS[i].length)))return null;
+  const rounds=m[3].match(/.{6}/g).map((h,i)=>{const g=fromHex('#'+h),a=snap(ITEMS[i][set[i]][1]).c;return{g,a,...score(g,a,i)}});
+  return{daily:m[1]!=='p',day:m[1]==='p'?null:+m[1],set,rounds,name:(q.get('n')||'').replace(/\s+/g,' ').trim().slice(0,20)};
 }
-async function shareList(){
-  const b=document.getElementById('list'),text=listText(),done=t=>{b.textContent=t;setTimeout(()=>{if(b.isConnected)b.textContent='Share full list'},2200)};
-  if(navigator.share&&matchMedia('(pointer:coarse)').matches){try{await navigator.share({text});return}catch(e){if(e&&e.name==='AbortError')return}}
-  try{await navigator.clipboard.writeText(text);done('List copied')}
-  catch(e){const ta=document.getElementById('shareText');if(ta){ta.value=text;ta.style.height='200px';ta.focus();ta.select()}done('Selected, now copy it')}
+const clearShared=()=>{try{history.replaceState(null,'',location.pathname)}catch(e){}};
+function playToday(){const s=store.get(),day=dayNumber(),mine=s&&s.day===day?s:null;G=mine?{...mine,mode:'daily'}:{mode:'daily',day,set:dailySet(day),rounds:[]};G.rounds.length===5?results():play()}
+function sharedView(S,peek){
+  const today=dayNumber(),s=store.get(),played=!!(s&&s.day===today&&s.rounds.length===5),who=S.name?`${esc(S.name)}’s`:'Their';
+  const leave=()=>{clearShared();home()},go=()=>{clearShared();playToday()};
+  // Someone who hasn't finished today's puzzle is asked before seeing its answers.
+  if(S.daily&&S.day===today&&!played&&!peek){
+    show(`<div class="hero gate"><p class="meta">Puzzle ${S.day}</p><h2 class="gatetitle">${who} colors are today’s answers</h2><p class="soft">Play first, then come back to compare. Or peek now.</p></div>
+    <div class="stack"><button class="btn" id="go">Play today’s puzzle first</button><button class="btn quiet" id="peek">Show the colors anyway</button></div>`);
+    on('go',go);on('peek',()=>sharedView(S,true));return;
+  }
+  const t=S.rounds.reduce((n,r)=>n+r.pts,0),g=GRADES.find(x=>t>=x[0]);
+  show(`<div class="bar"><button class="quit" id="quit" aria-label="Go to the game">←</button><span class="soft">${S.daily?`Puzzle ${S.day}`:'Practice round'}</span></div>
+  <div class="scorehead"><p class="meta">${who} colors</p><div class="big num">${fmt(t)}</div><p class="soft">out of 10,000</p><p class="grade display">${g[1]} · ${g[2]}</p></div>
+  <p class="soft key">Left half: ${S.name?esc(S.name)+'’s':'their'} guess. Right half: the real color.</p>
+  <ol class="rows shared">${S.rounds.map((r,i)=>`<li><span class="mini" role="img" aria-label="Guess ${toHex(r.g)}, actual ${toHex(r.a)}"><i style="background:${toHex(r.g)}"></i><i style="background:${toHex(r.a)}"></i></span><span><b>${esc(ITEMS[i][S.set[i]][0])}</b><small class="num">Guess ${toHex(r.g)} · Real ${toHex(r.a)}</small></span><span class="pts num">${fmt(r.pts)}</span></li>`).join('')}</ol>
+  <button class="btn push" id="go">${played?'See your own result':'Play today’s puzzle'}</button>`);
+  on('quit',leave);on('go',go);
 }
 
 function results(){
   const t=total(),g=GRADES.find(x=>t>=x[0]),daily=G.mode==='daily';
   show(`<div class="bar"><button class="quit" id="quit" aria-label="Back to start">←</button><span class="soft">${daily?`Puzzle ${G.day}`:'Practice round'}</span></div>
   <div class="scorehead"><div class="big num">${fmt(t)}</div><p class="soft">out of 10,000</p><p class="grade display">${g[1]} · ${g[2]}</p></div>
-  <div class="share">${daily?`<textarea id="shareText" readonly aria-label="Share text">${shareText()}</textarea><button class="btn" id="copy">Copy result</button>`:''}<button class="btn ${daily?'quiet':''}" id="list">Share full list</button>${daily?'<p class="soft spoil">The full list names today’s answers. Send it to people who’ve already played.</p>':''}</div>
+  <div class="share"><textarea id="shareText" readonly aria-label="Share text">${shareText()}</textarea><button class="btn" id="copy">Share result</button>${resultLink()?`<p class="soft spoil">Includes a link to see your colors. Friends who haven’t played yet are asked before the answers show.</p>`:''}</div>
   ${boardSection()}
   <ol class="rows">${G.rounds.map((r,i)=>`<li><span class="mini" role="img" aria-label="Guess ${toHex(r.g)}, actual ${toHex(r.a)}"><i style="background:${toHex(r.g)}"></i><i style="background:${toHex(r.a)}"></i></span><span><b>${item(i)[0]}</b><small class="num">${TIERS[i]}, ${r.base} × ${mult(i).toFixed(1)}</small></span><span class="pts num">${fmt(r.pts)}</span></li>`).join('')}</ol>
   <div class="stack push"><button class="btn quiet" id="again">${daily?'Practice':'Practice again'}</button>${daily?'':'<button class="btn quiet" id="today">Back to today’s puzzle</button>'}</div>
   ${daily?'<p class="foot soft num" id="cd"></p>':''}`);
-  on('quit',home);on('again',practice);on('today',home);on('list',shareList);wireBoard();
-  on('copy',async()=>{const b=document.getElementById('copy'),ta=document.getElementById('shareText');try{await navigator.clipboard.writeText(ta.value+siteLink());b.textContent='Copied'}catch(e){ta.focus();ta.select();b.textContent='Selected, now copy it'}setTimeout(()=>{if(b.isConnected)b.textContent='Copy result'},2200)});
+  on('quit',home);on('again',practice);on('today',home);wireBoard();
+  on('copy',async()=>{const b=document.getElementById('copy'),ta=document.getElementById('shareText'),text=shareMessage(),done=l=>{b.textContent=l;setTimeout(()=>{if(b.isConnected)b.textContent='Share result'},2200)};
+    if(navigator.share&&matchMedia('(pointer:coarse)').matches){try{await navigator.share({text});return}catch(e){if(e&&e.name==='AbortError')return}}
+    try{await navigator.clipboard.writeText(text);done('Copied')}catch(e){ta.value=text;ta.style.height='150px';ta.focus();ta.select();done('Selected, now copy it')}});
   if(daily){const cd=()=>{const n=new Date(),m=new Date(n.getFullYear(),n.getMonth(),n.getDate()+1)-n,h=Math.floor(m/36e5),mi=Math.floor(m%36e5/6e4),s=Math.floor(m%6e4/1e3),e=document.getElementById('cd');if(e)e.textContent=`Next puzzle in ${h}h ${String(mi).padStart(2,'0')}m ${String(s).padStart(2,'0')}s`};cd();tick=setInterval(cd,1000)}
 }
-function start(d){if(d&&d.G){G=d.G;G.rounds.length===5?results():play()}else home()}
+function start(d){if(d&&d.G){G=d.G;G.rounds.length===5?results():play();return}const S=parseShared();S?sharedView(S):home()}
 const hot=window.claude&&window.claude.hot;
 if(hot&&hot.snapshot)hot.snapshot(()=>({G}));
 if(hot&&hot.ready)hot.ready(start);else start(hot&&hot.data||{});
